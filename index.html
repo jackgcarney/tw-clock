@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TW Clock — UTC</title>
+<style id="twc-css">
+  :root {
+    --bg: rgba(0, 0, 0, 0.88);
+    --fg: #00ff00;
+    --muted: #cccccc;
+    --dim: #888888;
+    --border: #00ff00;
+    --input-bg: #222222;
+    --flash-bg: #dd0000;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #111;
+    color: var(--fg);
+    font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+  #clock-root {
+    background: var(--bg);
+    border: 3px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px 12px;
+    min-width: 320px;
+    max-width: 420px;
+    margin: 8px;
+    color: #00ff00;
+    font-weight: bold;
+    transition: background 40ms linear, border-color 40ms linear;
+  }
+  #clock-root.flash {
+    background: var(--flash-bg);
+    border-color: #ffffff;
+    color: #ffffff;
+  }
+  #clock-root.flash .label,
+  #clock-root.flash .status,
+  #clock-root.flash .hint { color: #ffe0e0; }
+  #clock-root.now-state {
+    background: #043a16;
+    border-color: #00ff00;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .label {
+    font-size: 12px;
+    font-weight: normal;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .header-title {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: normal;
+  }
+  .header-title strong { color: #00ff00; font-weight: bold; }
+  #attack-label {
+    font-size: 13px;
+    color: #fff;
+    margin-top: 8px;
+    line-height: 1.3;
+    word-break: break-word;
+  }
+  #clock-root.flash #attack-label { color: #fff; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  button {
+    font: bold 12px ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    background: #003300;
+    color: #00ff00;
+    border: 1px solid #00ff00;
+    padding: 4px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button:hover { background: #00aa00; color: #000; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.active { background: #00aa00; color: #000; }
+  .clock-line {
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+    line-height: 1;
+    margin: 2px 0 4px;
+    color: #00ff00;
+  }
+  #clock-root.flash .clock-line { color: #fff; }
+  .hms { font-size: 22px; font-weight: bold; }
+  .dot { font-size: 22px; font-weight: bold; }
+  .ms { font-size: 44px; font-weight: bold; letter-spacing: -1px; }
+  #send-display {
+    font-size: 16px;
+    color: #fff;
+    margin-top: 2px;
+  }
+  #clock-root.flash #send-display { color: #fff; }
+  #countdown {
+    font-size: 30px;
+    margin-top: 4px;
+    min-height: 36px;
+    color: #00ff00;
+  }
+  input[type="text"], input[type="number"] {
+    font: bold 16px ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    background: var(--input-bg);
+    color: #fff;
+    border: 1px solid #00ff00;
+    padding: 3px 6px;
+    border-radius: 3px;
+    width: 100%;
+  }
+  input[type="number"] { width: 72px; }
+  input:focus { outline: 1px solid #aff; }
+  .field { margin-top: 4px; }
+  .inline-fields {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .inline-fields label { font-size: 12px; font-weight: normal; color: var(--muted); display: block; margin-bottom: 2px; }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: normal;
+    color: var(--muted);
+  }
+  .checks label { cursor: pointer; display: flex; align-items: center; gap: 5px; }
+  .mode-toggle {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: normal;
+  }
+  .mode-toggle button { font-size: 11px; padding: 3px 8px; }
+  .status {
+    font-size: 11px;
+    font-weight: normal;
+    color: var(--muted);
+    margin-top: 8px;
+    line-height: 1.35;
+  }
+  .status.warn { color: #ffcc00; }
+  .status.err { color: #ff6666; }
+  .hint {
+    font-size: 11px;
+    font-weight: normal;
+    color: var(--dim);
+    margin-top: 6px;
+    line-height: 1.35;
+  }
+  #log {
+    font-size: 11px;
+    font-weight: normal;
+    color: #8ef;
+    margin-top: 6px;
+    max-height: 90px;
+    overflow-y: auto;
+    line-height: 1.4;
+  }
+  #practice-err {
+    font-size: 18px;
+    margin-top: 4px;
+    min-height: 1.2em;
+  }
+  .hidden { display: none !important; }
+  kbd {
+    font: bold 11px ui-monospace, monospace;
+    border: 1px solid #666;
+    border-radius: 3px;
+    padding: 0 4px;
+    color: #ccc;
+  }
+</style>
+</head>
+<body>
+<div id="clock-root" tabindex="0">
+  <div class="row">
+    <div class="header-title"><strong>TW CLOCK</strong> · UTC (ST)</div>
+    <div class="btns">
+      <button type="button" id="btn-sync">Sync</button>
+      <button type="button" id="btn-pop">Pop out</button>
+    </div>
+  </div>
+  <div id="attack-label" class="hidden"></div>
+
+  <div class="label">SERVER</div>
+  <div class="clock-line" aria-live="off">
+    <span class="hms" id="clk-hms">00:00:00</span><span class="dot">.</span><span class="ms" id="clk-ms">000</span>
+  </div>
+
+  <div class="label">SEND AT</div>
+  <div id="send-display">—</div>
+  <div id="countdown"></div>
+  <div id="practice-err"></div>
+
+  <div class="mode-toggle">
+    <button type="button" id="mode-landing" class="active">Landing + duration</button>
+    <button type="button" id="mode-send">Send time</button>
+  </div>
+
+  <div id="fields-landing">
+    <div class="label">WANTED LANDING (UTC)</div>
+    <input type="text" id="in-landing" placeholder="23:00:00:000  or  on 07.12. at 23:00:00:000" spellcheck="false" autocomplete="off">
+    <div class="label">TRAVEL TIME (H:MM:SS)</div>
+    <input type="text" id="in-duration" placeholder="0:47:13" spellcheck="false" autocomplete="off">
+  </div>
+  <div id="fields-send" class="hidden">
+    <div class="label">SEND TIME (UTC)</div>
+    <input type="text" id="in-send" placeholder="22:12:47:000  or  today at 22:12:47:000" spellcheck="false" autocomplete="off">
+  </div>
+
+  <div class="inline-fields">
+    <div>
+      <label for="in-lead">Reaction lead (ms)</label>
+      <input type="number" id="in-lead" value="250" step="10" min="0" max="5000">
+    </div>
+    <div>
+      <label for="in-cal">Calibration to TW (ms)</label>
+      <input type="number" id="in-cal" value="0" step="1">
+    </div>
+  </div>
+
+  <div class="checks">
+    <label><input type="checkbox" id="chk-beep"> Beep at flash</label>
+    <label><input type="checkbox" id="chk-pre"> Pre-beeps −3/−2/−1s</label>
+  </div>
+
+  <div class="row" style="margin-top:8px">
+    <div class="btns">
+      <button type="button" id="btn-practice">Practice</button>
+    </div>
+    <div class="hint" style="margin:0"><kbd>Space</kbd> Mark</div>
+  </div>
+
+  <div class="status" id="sync-status">Not synced yet — press Sync (also runs on load).</div>
+  <div id="log"></div>
+  <div class="hint" id="pip-note"></div>
+  <div class="hint">
+    All times are UTC (Tribal Wars .net server time). This clock never touches the game.
+    After a test send, compare the command's arrival with this clock's send time + travel,
+    then nudge <em>Calibration to TW</em> so they match. If Sync fails from a double-clicked
+    file, in Terminal run: <code>python3 -m http.server 8765</code> in this folder and open
+    <code>http://127.0.0.1:8765/tw_clock.html</code>.
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ==== PARSE (also unit-tested) ==== */
+function pad(n, len) {
+  var s = String(Math.abs(n | 0));
+  var l = len || 2;
+  while (s.length < l) s = '0' + s;
+  return s;
+}
+
+function parseDuration(str) {
+  if (str == null) return { ok: false, error: 'empty duration' };
+  var t = String(str).trim();
+  if (!t) return { ok: false, error: 'empty duration' };
+  var m = t.match(/^(\d+):([0-5]?\d):([0-5]?\d)(?:[:.](\d{1,3}))?$/);
+  if (!m) return { ok: false, error: 'duration must be H:MM:SS' };
+  var msPart = m[4] ? parseInt(m[4], 10) : 0;
+  var ms = (((parseInt(m[1], 10) * 60) + parseInt(m[2], 10)) * 60 + parseInt(m[3], 10)) * 1000 + msPart;
+  return { ok: true, ms: ms };
+}
+
+function parseTimeSpec(str) {
+  if (str == null) return { ok: false, error: 'empty time' };
+  var raw = String(str).trim();
+  if (!raw) return { ok: false, error: 'empty time' };
+  var iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(?:Z|[+-]00(?::?00)?)?$/i);
+  if (iso) {
+    var isoY = parseInt(iso[1], 10);
+    var isoMo = parseInt(iso[2], 10);
+    var isoD = parseInt(iso[3], 10);
+    var isoH = parseInt(iso[4], 10);
+    var isoMin = parseInt(iso[5], 10);
+    var isoSec = parseInt(iso[6], 10);
+    var isoMs = 0;
+    if (iso[7]) {
+      var frac = iso[7];
+      while (frac.length < 3) frac += '0';
+      isoMs = parseInt(frac.slice(0, 3), 10);
+    }
+    if (isoH > 23 || isoMin > 59 || isoSec > 59 || isoD < 1 || isoD > 31 || isoMo < 1 || isoMo > 12) {
+      return { ok: false, error: 'invalid time values' };
+    }
+    return { ok: true, h: isoH, m: isoMin, s: isoSec, ms: isoMs, day: isoD, month: isoMo, year: isoY, today: false };
+  }
+  var s = raw.replace(/\s+/g, ' ');
+  var day = null, month = null, year = null, today = false;
+
+  var todayM = s.match(/^today(?:\s+at)?\s+/i);
+  if (todayM) {
+    today = true;
+    s = s.slice(todayM[0].length);
+  } else {
+    var dateM = s.match(/^(?:on\s+)?(\d{1,2})\.(\d{1,2})\.(?:(\d{2,4})\.?)?(?:\s+at)?\s+/i);
+    if (dateM) {
+      day = parseInt(dateM[1], 10);
+      month = parseInt(dateM[2], 10);
+      if (dateM[3]) {
+        year = parseInt(dateM[3], 10);
+        if (year < 100) year += 2000;
+      }
+      s = s.slice(dateM[0].length);
+    }
+  }
+
+  var tm = s.match(/^(\d{1,2})[:.](\d{2})[:.](\d{2})(?:[:.](\d{1,3}))?$/);
+  if (!tm) return { ok: false, error: 'could not parse time (try HH:MM:SS:mmm)' };
+  var h = parseInt(tm[1], 10);
+  var min = parseInt(tm[2], 10);
+  var sec = parseInt(tm[3], 10);
+  var ms = tm[4] ? parseInt(tm[4], 10) : 0;
+  if (h > 23 || min > 59 || sec > 59) return { ok: false, error: 'invalid time values' };
+  if (day != null && (day < 1 || day > 31 || month < 1 || month > 12)) {
+    return { ok: false, error: 'invalid date' };
+  }
+  return { ok: true, h: h, m: min, s: sec, ms: ms, day: day, month: month, year: year, today: today };
+}
+
+function utcParts(nowMs) {
+  var d = new Date(nowMs);
+  return {
+    y: d.getUTCFullYear(),
+    mo: d.getUTCMonth() + 1,
+    d: d.getUTCDate(),
+    h: d.getUTCHours(),
+    mi: d.getUTCMinutes(),
+    s: d.getUTCSeconds(),
+    ms: d.getUTCMilliseconds()
+  };
+}
+
+function resolveDateTime(spec, nowMs) {
+  if (!spec || !spec.ok) return null;
+  var now = nowMs;
+  var p = utcParts(now);
+  var y, mo, d;
+  if (spec.day != null) {
+    mo = spec.month;
+    d = spec.day;
+    y = spec.year != null ? spec.year : p.y;
+    var t = Date.UTC(y, mo - 1, d, spec.h, spec.m, spec.s, spec.ms);
+    if (spec.year == null && t < now - 7 * 86400000) {
+      t = Date.UTC(y + 1, mo - 1, d, spec.h, spec.m, spec.s, spec.ms);
+    }
+    return t;
+  }
+  var todayT = Date.UTC(p.y, p.mo - 1, p.d, spec.h, spec.m, spec.s, spec.ms);
+  if (spec.today) return todayT;
+  /* No date: next occurrence. If we just passed it (within 2 hours), keep today so LATE still shows. */
+  if (todayT >= now - 2 * 3600000) return todayT;
+  return todayT + 86400000;
+}
+
+function formatHms(t) {
+  var d = new Date(t);
+  return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+}
+
+function formatMs(t) {
+  return pad(new Date(t).getUTCMilliseconds(), 3);
+}
+
+function formatHmsMs(t) {
+  return formatHms(t) + '.' + formatMs(t);
+}
+
+function formatSignedMs(n) {
+  var r = Math.round(n);
+  return (r >= 0 ? '+' : '−') + Math.abs(r) + ' ms';
+}
+
+function formatTimeInput(spec) {
+  if (!spec || !spec.ok) return '';
+  var time = pad(spec.h) + ':' + pad(spec.m) + ':' + pad(spec.s) + ':' + pad(spec.ms, 3);
+  if (spec.today) return 'today at ' + time;
+  if (spec.day != null) {
+    var d = pad(spec.day) + '.' + pad(spec.month) + '.';
+    if (spec.year != null) d += spec.year;
+    return 'on ' + d + ' at ' + time;
+  }
+  return time;
+}
+
+function parseQueryString(qs) {
+  var out = {};
+  if (qs == null) return out;
+  var s = String(qs).replace(/^[?#]/, '');
+  if (!s) return out;
+  var parts = s.split('&');
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i];
+    if (!part) continue;
+    var eq = part.indexOf('=');
+    var k = eq < 0 ? part : part.slice(0, eq);
+    var v = eq < 0 ? '' : part.slice(eq + 1);
+    try { k = decodeURIComponent(k.replace(/\+/g, ' ')); } catch (e) {}
+    try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) {}
+    if (k) out[k] = v;
+  }
+  return out;
+}
+
+function prefillHasKeys(obj) {
+  return !!(obj && (obj.land || obj.dur || obj.send || obj.lbl));
+}
+
+/* Prefer hash (e.g. #land=...&dur=...), fall back to ?query. */
+function getPrefillSource(hash, search) {
+  var fromHash = parseQueryString(hash);
+  if (prefillHasKeys(fromHash)) return fromHash;
+  var fromSearch = parseQueryString(search);
+  if (prefillHasKeys(fromSearch)) return fromSearch;
+  return null;
+}
+/* ==== END PARSE ==== */
+
+var LS_KEYS = {
+  lead: 'twc_lead',
+  cal: 'twc_cal',
+  beep: 'twc_beep',
+  pre: 'twc_pre',
+  landing: 'twc_landing',
+  duration: 'twc_duration',
+  send: 'twc_send',
+  mode: 'twc_mode'
+};
+
+var state = {
+  netOffset: 0,
+  synced: false,
+  source: null,
+  rtt: null,
+  cal: 0,
+  lead: 250,
+  mode: 'landing', /* landing | send */
+  practice: false,
+  practiceTarget: null,
+  practiceArmed: false,
+  logs: [],
+  beepsFired: { pre3: false, pre2: false, pre1: false, flash: false },
+  lastTargetKey: '',
+  pipWin: null,
+  audioCtx: null
+};
+
+function nowClock() {
+  return Date.now() + state.netOffset + state.cal;
+}
+
+function $(id) {
+  if (state.pipWin && !state.pipWin.closed) {
+    var el = state.pipWin.document.getElementById(id);
+    if (el) return el;
+  }
+  return document.getElementById(id);
+}
+
+function lsGet(key, fallback) {
+  try {
+    var v = localStorage.getItem(key);
+    return v == null ? fallback : v;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function lsSet(key, val) {
+  try { localStorage.setItem(key, String(val)); } catch (e) { /* file:// quirks */ }
+}
+
+function rootEl() { return $('clock-root'); }
+
+function currentDoc() {
+  return (state.pipWin && !state.pipWin.closed && state.pipWin.document) || document;
+}
+
+function animWindow() {
+  return (state.pipWin && !state.pipWin.closed) ? state.pipWin : window;
+}
+
+/* ---------- time sync ---------- */
+var SOURCES = [
+  {
+    name: 'Akamai',
+    url: 'https://time.akamai.com/?iso&ms',
+    samples: 7,
+    timeout: 3000,
+    parse: function (text) {
+      var t = Date.parse(String(text).trim());
+      if (!isFinite(t)) throw new Error('bad Akamai body');
+      return t;
+    }
+  },
+  {
+    name: 'TimeAPI.io',
+    url: 'https://timeapi.io/api/Time/current/zone?timeZone=UTC',
+    samples: 3,
+    timeout: 8000,
+    parse: function (text) {
+      var j = JSON.parse(text);
+      if (j.year == null) throw new Error('bad TimeAPI body');
+      return Date.UTC(j.year, j.month - 1, j.day, j.hour, j.minute, j.seconds, j.milliSeconds || 0);
+    }
+  },
+  {
+    name: 'WorldTimeAPI',
+    url: 'https://worldtimeapi.org/api/timezone/Etc/UTC',
+    samples: 3,
+    timeout: 5000,
+    parse: function (text) {
+      var j = JSON.parse(text);
+      if (j.utc_datetime) {
+        var t = Date.parse(j.utc_datetime);
+        if (isFinite(t)) return t;
+      }
+      throw new Error('bad WorldTimeAPI body');
+    }
+  },
+  {
+    name: 'Cloudflare',
+    url: 'https://www.cloudflare.com/cdn-cgi/trace',
+    samples: 3,
+    timeout: 4000,
+    coarse: true,
+    parse: function (text) {
+      var m = String(text).match(/ts=([0-9]+(?:\.[0-9]+)?)/);
+      if (!m) throw new Error('no ts field');
+      return Math.round(parseFloat(m[1]) * 1000);
+    }
+  }
+];
+
+function fetchSample(source) {
+  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = null;
+  var t0 = Date.now();
+  var opts = { cache: 'no-store', mode: 'cors' };
+  if (ctrl) {
+    opts.signal = ctrl.signal;
+    timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, source.timeout);
+  }
+  return fetch(source.url, opts).then(function (res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.text();
+  }).then(function (text) {
+    var t3 = Date.now();
+    var serverTime = source.parse(text);
+    var rtt = t3 - t0;
+    var localMid = (t0 + t3) / 2;
+    /* offset so that Date.now() + offset ≈ server UTC. Equivalent to serverTime + rtt/2 - t3. */
+    var offset = serverTime - localMid;
+    return { offset: offset, rtt: rtt, serverTime: serverTime, coarse: !!source.coarse };
+  }).finally(function () {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function sampleSource(source) {
+  var i = 0;
+  var results = [];
+  function next() {
+    if (i >= source.samples) return Promise.resolve(results);
+    i += 1;
+    return fetchSample(source).then(function (r) {
+      results.push(r);
+      return next();
+    }).catch(function () {
+      return next();
+    });
+  }
+  return next();
+}
+
+function setSyncStatus(text, cls) {
+  var el = $('sync-status');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'status' + (cls ? ' ' + cls : '');
+}
+
+function syncTime() {
+  var btn = $('btn-sync');
+  if (btn) btn.disabled = true;
+  setSyncStatus('Syncing…', '');
+  var chain = Promise.resolve(null);
+  SOURCES.forEach(function (source) {
+    chain = chain.then(function (done) {
+      if (done) return done;
+      return sampleSource(source).then(function (results) {
+        if (!results.length) return null;
+        var best = results[0];
+        for (var i = 1; i < results.length; i++) {
+          if (results[i].rtt < best.rtt) best = results[i];
+        }
+        return { source: source, best: best, n: results.length };
+      });
+    });
+  });
+  return chain.then(function (done) {
+    if (!done) {
+      state.synced = false;
+      var extra = (location.protocol === 'file:')
+        ? ' Opening as a file can block some time sources. If this keeps failing, serve the folder with python3 -m http.server 8765 and open http://127.0.0.1:8765/tw_clock.html'
+        : '';
+      setSyncStatus('Sync failed — using Mac clock + calibration only.' + extra, 'err');
+      return;
+    }
+    state.netOffset = Math.round(done.best.offset);
+    state.synced = true;
+    state.source = done.source.name;
+    state.rtt = done.best.rtt;
+    var warn = done.source.coarse
+      ? '  Warning: this source is only second-precision (±500 ms). Prefer Akamai.'
+      : '';
+    var cls = done.source.coarse ? 'warn' : '';
+    setSyncStatus(
+      'Synced · ' + done.source.name +
+      ' · offset ' + formatSignedMs(state.netOffset) +
+      ' · RTT ' + Math.round(done.best.rtt) + ' ms' +
+      ' · ' + done.n + ' sample' + (done.n === 1 ? '' : 's') +
+      ' (kept lowest RTT)' + warn,
+      cls
+    );
+  }).catch(function (err) {
+    state.synced = false;
+    setSyncStatus('Sync failed: ' + (err && err.message ? err.message : err), 'err');
+  }).finally(function () {
+    if (btn) btn.disabled = false;
+  });
+}
+
+/* ---------- target / countdown ---------- */
+function resetBeeps() {
+  state.beepsFired = { pre3: false, pre2: false, pre1: false, flash: false };
+}
+
+function getTargetSend() {
+  var n = nowClock();
+  if (state.practice && state.practiceTarget != null) return state.practiceTarget;
+  if (state.mode === 'send') {
+    var spec = parseTimeSpec($('in-send').value);
+    if (!spec.ok) return { error: spec.error };
+    return resolveDateTime(spec, n);
+  }
+  var landSpec = parseTimeSpec($('in-landing').value);
+  if (!landSpec.ok) return { error: landSpec.error };
+  var dur = parseDuration($('in-duration').value);
+  if (!dur.ok) return { error: dur.error };
+  var land = resolveDateTime(landSpec, n);
+  if (land == null) return { error: 'could not resolve landing time' };
+  return land - dur.ms;
+}
+
+function ensureAudio() {
+  if (!state.audioCtx) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { state.audioCtx = new AC(); } catch (e) { return null; }
+  }
+  if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+  return state.audioCtx;
+}
+
+function beep(freq, dur, vol) {
+  var ctx = ensureAudio();
+  if (!ctx) return;
+  var o = ctx.createOscillator();
+  var g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.value = freq || 880;
+  var t0 = ctx.currentTime;
+  var d = dur || 0.12;
+  g.gain.setValueAtTime(vol || 0.18, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+  o.connect(g);
+  g.connect(ctx.destination);
+  o.start(t0);
+  o.stop(t0 + d);
+}
+
+function maybeBeep(remaining) {
+  var pre = $('chk-pre') && $('chk-pre').checked;
+  var flashBeep = $('chk-beep') && $('chk-beep').checked;
+  if (pre) {
+    if (!state.beepsFired.pre3 && remaining <= 3000 && remaining > 2900) {
+      state.beepsFired.pre3 = true;
+      beep(660, 0.08, 0.12);
+    }
+    if (!state.beepsFired.pre2 && remaining <= 2000 && remaining > 1900) {
+      state.beepsFired.pre2 = true;
+      beep(660, 0.08, 0.12);
+    }
+    if (!state.beepsFired.pre1 && remaining <= 1000 && remaining > 900) {
+      state.beepsFired.pre1 = true;
+      beep(660, 0.08, 0.12);
+    }
+  }
+  if (flashBeep && !state.beepsFired.flash && remaining <= state.lead && remaining > state.lead - 120) {
+    state.beepsFired.flash = true;
+    beep(1040, 0.16, 0.22);
+  }
+}
+
+function setRootClass(name) {
+  var el = rootEl();
+  if (!el) return;
+  el.classList.remove('flash', 'now-state');
+  if (name) el.classList.add(name);
+}
+
+function tick() {
+  var n = nowClock();
+  var hms = $('clk-hms');
+  var msEl = $('clk-ms');
+  if (hms) hms.textContent = formatHms(n);
+  if (msEl) msEl.textContent = formatMs(n);
+
+  var sendEl = $('send-display');
+  var cd = $('countdown');
+  var target = getTargetSend();
+  var sendAt = (typeof target === 'number') ? target : null;
+
+  if (sendAt == null) {
+    if (sendEl) sendEl.textContent = '—';
+    if (cd) {
+      cd.style.color = '#888';
+      cd.textContent = (target && target.error) ? target.error : '';
+    }
+    setRootClass('');
+    resetBeeps();
+    state.lastTargetKey = '';
+  } else {
+    var key = String(sendAt) + ':' + state.lead;
+    if (key !== state.lastTargetKey) {
+      resetBeeps();
+      state.lastTargetKey = key;
+    }
+    if (sendEl) sendEl.textContent = formatHmsMs(sendAt) + ' UTC';
+    var r = sendAt - n;
+    maybeBeep(r);
+    if (r <= state.lead && r >= 0) {
+      setRootClass('flash');
+      if (cd) { cd.style.color = '#fff'; cd.textContent = 'GO!  ' + (r / 1000).toFixed(3) + 's'; }
+    } else if (r < 0 && r >= -300) {
+      setRootClass('now-state');
+      if (cd) { cd.style.color = '#0f0'; cd.textContent = 'NOW'; }
+    } else if (r < -2000) {
+      setRootClass('');
+      if (cd) { cd.style.color = '#888'; cd.textContent = 'MISSED'; }
+      if (state.practice && state.practiceArmed) {
+        state.practiceArmed = false;
+        schedulePractice(1000);
+      }
+    } else if (r < 0) {
+      setRootClass('');
+      if (cd) { cd.style.color = '#f00'; cd.textContent = 'LATE ' + Math.round(-r) + ' ms'; }
+    } else {
+      setRootClass('');
+      var untilFlash = r - state.lead;
+      if (cd) {
+        cd.style.color = untilFlash < 1500 ? '#ff0' : '#0f0';
+        cd.textContent = 'FLASH IN ' + (untilFlash / 1000).toFixed(3) + 's';
+      }
+    }
+  }
+
+  animWindow().requestAnimationFrame(tick);
+}
+
+/* ---------- mark + practice ---------- */
+function pushLog(line) {
+  state.logs.unshift(line);
+  state.logs = state.logs.slice(0, 12);
+  var el = $('log');
+  if (el) el.innerHTML = state.logs.map(function (x) { return x; }).join('<br>');
+}
+
+function mark() {
+  var n = nowClock();
+  var line = formatHmsMs(n) + ' UTC';
+  var errEl = $('practice-err');
+  if (state.practice && state.practiceTarget != null) {
+    var err = n - state.practiceTarget;
+    var msg = 'Reaction ' + formatSignedMs(err);
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.style.color = Math.abs(err) <= 30 ? '#0f0' : (err < 0 ? '#ff0' : '#f66');
+    }
+    line += '  ·  ' + msg + '  (target ' + formatHmsMs(state.practiceTarget) + ')';
+    state.practiceArmed = false;
+    schedulePractice(1500);
+  } else if (errEl) {
+    errEl.textContent = '';
+  }
+  pushLog(line);
+}
+
+function schedulePractice(delayMs) {
+  setTimeout(function () {
+    if (!state.practice) return;
+    state.practiceTarget = nowClock() + 10000;
+    state.practiceArmed = true;
+    resetBeeps();
+    var errEl = $('practice-err');
+    if (errEl && errEl.textContent && errEl.textContent.indexOf('Reaction') === 0) {
+      /* keep last error visible until next mark */
+    }
+    pushLog('Practice target: ' + formatHmsMs(state.practiceTarget) + ' UTC  (10s)');
+  }, delayMs || 0);
+}
+
+function togglePractice() {
+  state.practice = !state.practice;
+  var btn = $('btn-practice');
+  if (btn) {
+    btn.classList.toggle('active', state.practice);
+    btn.textContent = state.practice ? 'Practice ON' : 'Practice';
+  }
+  var errEl = $('practice-err');
+  if (!state.practice) {
+    state.practiceTarget = null;
+    state.practiceArmed = false;
+    if (errEl) errEl.textContent = '';
+    return;
+  }
+  if (errEl) { errEl.style.color = '#ff0'; errEl.textContent = 'PRACTICE — Space when it flashes'; }
+  schedulePractice(0);
+}
+
+/* ---------- PiP ---------- */
+function copyStylesTo(pip) {
+  pip.document.documentElement.style.background = '#111';
+  pip.document.body.style.margin = '0';
+  pip.document.body.style.background = '#111';
+  pip.document.title = 'TW Clock — UTC';
+  var src = document.getElementById('twc-css');
+  if (src) {
+    var style = pip.document.createElement('style');
+    style.id = 'twc-css';
+    style.textContent = src.textContent;
+    pip.document.head.appendChild(style);
+  }
+}
+
+function updatePipNote(text) {
+  var el = $('pip-note');
+  if (el) el.textContent = text || '';
+}
+
+function popOut() {
+  if (state.pipWin && !state.pipWin.closed) {
+    try { state.pipWin.focus(); } catch (e) {}
+    return;
+  }
+  if (!window.documentPictureInPicture || !documentPictureInPicture.requestWindow) {
+    updatePipNote('Pop out needs Chrome 116+ (Document Picture-in-Picture). Keep this window in front, or use another always-on-top app over a small Chrome window.');
+    return;
+  }
+  documentPictureInPicture.requestWindow({ width: 400, height: 620 }).then(function (pip) {
+    state.pipWin = pip;
+    copyStylesTo(pip);
+    pip.document.body.appendChild(rootEl());
+    bindKeys(pip.document);
+    pip.document.addEventListener('click', function () { ensureAudio(); }, { once: true });
+    try { pip.document.getElementById('clock-root').focus(); } catch (e) {}
+    updatePipNote('');
+    pip.addEventListener('pagehide', function () {
+      var root = pip.document.getElementById('clock-root');
+      state.pipWin = null;
+      if (root) document.body.appendChild(root);
+      try { rootEl().focus(); } catch (e) {}
+    });
+  }).catch(function (err) {
+    updatePipNote('Could not pop out: ' + (err && err.message ? err.message : err));
+  });
+}
+
+/* ---------- events / persist ---------- */
+function isTyping(el) {
+  if (!el) return false;
+  var tag = (el.tagName || '').toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+}
+
+function onKey(e) {
+  if (e.code === 'Space' || e.key === ' ') {
+    if (isTyping(e.target)) return;
+    e.preventDefault();
+    mark();
+    ensureAudio();
+  }
+}
+
+function bindKeys(doc) {
+  doc.addEventListener('keydown', onKey);
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  $('mode-landing').classList.toggle('active', mode === 'landing');
+  $('mode-send').classList.toggle('active', mode === 'send');
+  $('fields-landing').classList.toggle('hidden', mode !== 'landing');
+  $('fields-send').classList.toggle('hidden', mode !== 'send');
+  lsSet(LS_KEYS.mode, mode);
+  resetBeeps();
+}
+
+function setAttackLabel(text) {
+  var el = $('attack-label');
+  if (!el) return;
+  var v = text == null ? '' : String(text).trim();
+  el.textContent = v;
+  el.classList.toggle('hidden', !v);
+}
+
+function applyPrefill(params) {
+  if (!params) return false;
+  if (params.lbl != null && params.lbl !== '') setAttackLabel(params.lbl);
+  else setAttackLabel('');
+
+  if (params.land) {
+    var landSpec = parseTimeSpec(params.land);
+    var landVal = landSpec.ok ? formatTimeInput(landSpec) : params.land;
+    $('in-landing').value = landVal;
+    lsSet(LS_KEYS.landing, landVal);
+  }
+  if (params.dur) {
+    $('in-duration').value = params.dur;
+    lsSet(LS_KEYS.duration, params.dur);
+  }
+  if (params.send) {
+    var sendSpec = parseTimeSpec(params.send);
+    var sendVal = sendSpec.ok ? formatTimeInput(sendSpec) : params.send;
+    $('in-send').value = sendVal;
+    lsSet(LS_KEYS.send, sendVal);
+  }
+  /* Do not touch reaction lead or calibration — those stay in localStorage. */
+  if (params.land || params.dur) setMode('landing');
+  else if (params.send) setMode('send');
+  resetBeeps();
+  return true;
+}
+
+function applyPrefillFromLocation() {
+  var params = getPrefillSource(window.location.hash, window.location.search);
+  if (!params) return false;
+  return applyPrefill(params);
+}
+
+function loadSettings() {
+  var lead = parseInt(lsGet(LS_KEYS.lead, '250'), 10);
+  if (!isFinite(lead) || lead < 0) lead = 250;
+  state.lead = lead;
+  $('in-lead').value = lead;
+
+  var cal = parseInt(lsGet(LS_KEYS.cal, '0'), 10);
+  if (!isFinite(cal)) cal = 0;
+  state.cal = cal;
+  $('in-cal').value = cal;
+
+  $('chk-beep').checked = lsGet(LS_KEYS.beep, '') === '1';
+  $('chk-pre').checked = lsGet(LS_KEYS.pre, '') === '1';
+  $('in-landing').value = lsGet(LS_KEYS.landing, '');
+  $('in-duration').value = lsGet(LS_KEYS.duration, '');
+  $('in-send').value = lsGet(LS_KEYS.send, '');
+  var mode = lsGet(LS_KEYS.mode, 'landing');
+  if (mode !== 'send' && mode !== 'landing') mode = 'landing';
+  setMode(mode);
+}
+
+function bind() {
+  $('btn-sync').addEventListener('click', function () { ensureAudio(); syncTime(); });
+  $('btn-pop').addEventListener('click', function () { ensureAudio(); popOut(); });
+  $('btn-practice').addEventListener('click', function () { ensureAudio(); togglePractice(); });
+  $('mode-landing').addEventListener('click', function () { setMode('landing'); });
+  $('mode-send').addEventListener('click', function () { setMode('send'); });
+  $('in-lead').addEventListener('input', function () {
+    var v = parseInt(this.value, 10);
+    state.lead = isFinite(v) && v >= 0 ? v : 0;
+    lsSet(LS_KEYS.lead, state.lead);
+    resetBeeps();
+  });
+  $('in-cal').addEventListener('input', function () {
+    var v = parseInt(this.value, 10);
+    state.cal = isFinite(v) ? v : 0;
+    lsSet(LS_KEYS.cal, state.cal);
+  });
+  $('in-landing').addEventListener('input', function () { lsSet(LS_KEYS.landing, this.value); });
+  $('in-duration').addEventListener('input', function () { lsSet(LS_KEYS.duration, this.value); });
+  $('in-send').addEventListener('input', function () { lsSet(LS_KEYS.send, this.value); });
+  $('chk-beep').addEventListener('change', function () { lsSet(LS_KEYS.beep, this.checked ? '1' : '0'); ensureAudio(); });
+  $('chk-pre').addEventListener('change', function () { lsSet(LS_KEYS.pre, this.checked ? '1' : '0'); ensureAudio(); });
+  bindKeys(document);
+  document.addEventListener('click', function () { ensureAudio(); }, { once: true });
+  if (!window.documentPictureInPicture || !documentPictureInPicture.requestWindow) {
+    updatePipNote('Pop out needs Chrome 116+. You can still shrink this window and keep it in front of the game.');
+  }
+  window.addEventListener('hashchange', function () { applyPrefillFromLocation(); });
+}
+
+loadSettings();
+applyPrefillFromLocation();
+bind();
+animWindow().requestAnimationFrame(tick);
+syncTime();
+</script>
+</body>
+</html>
