@@ -422,7 +422,59 @@ function parseQueryString(qs) {
 }
 
 function prefillHasKeys(obj) {
-  return !!(obj && (obj.land || obj.dur || obj.send || obj.lbl));
+  return !!(obj && (obj.land || obj.dur || obj.send || obj.lbl || obj.t || obj.d || obj.a || obj.b));
+}
+
+/* Compact prefill (existing land/dur/send/lbl still work):
+ *   ?t=<unix seconds UTC>&d=<travel seconds>        decimal
+ *   ?a=<base36 unix seconds>&b=<base36 travel secs> shorter; used in village-note Clock links
+ * Landing milliseconds are assumed .000. Label (lbl) is optional.
+ */
+function parseNonnegInt(str, base) {
+  if (str == null) return null;
+  var s = String(str).trim();
+  if (!s) return null;
+  var b = base || 10;
+  if (b === 36) {
+    if (!/^[0-9a-z]+$/i.test(s)) return null;
+  } else if (!/^[0-9]+$/.test(s)) {
+    return null;
+  }
+  var n = parseInt(s, b);
+  if (!isFinite(n) || n < 0) return null;
+  return n;
+}
+
+function epochSecondsToSpec(sec) {
+  if (sec == null || !isFinite(sec)) return { ok: false, error: 'bad epoch' };
+  var p = utcParts(Math.floor(sec) * 1000);
+  return { ok: true, h: p.h, m: p.mi, s: p.s, ms: 0, day: p.d, month: p.mo, year: p.y, today: false };
+}
+
+function formatDurationHms(sec) {
+  if (sec == null || !isFinite(sec) || sec < 0) return null;
+  sec = Math.floor(sec);
+  var h = Math.floor(sec / 3600);
+  var m = Math.floor((sec % 3600) / 60);
+  var s = sec % 60;
+  return h + ':' + pad(m) + ':' + pad(s);
+}
+
+function landingSpecFromParams(p) {
+  if (!p) return null;
+  if (p.land) return parseTimeSpec(p.land);
+  if (p.a) return epochSecondsToSpec(parseNonnegInt(p.a, 36));
+  if (p.t) return epochSecondsToSpec(parseNonnegInt(p.t, 10));
+  return null;
+}
+
+function durationFromParams(p) {
+  if (!p) return null;
+  if (p.dur) return p.dur;
+  var n = null;
+  if (p.b) n = parseNonnegInt(p.b, 36);
+  else if (p.d) n = parseNonnegInt(p.d, 10);
+  return n == null ? null : formatDurationHms(n);
 }
 
 /* Prefer hash (e.g. #land=...&dur=...), fall back to ?query. */
@@ -939,15 +991,19 @@ function applyPrefill(params) {
   if (params.lbl != null && params.lbl !== '') setAttackLabel(params.lbl);
   else setAttackLabel('');
 
-  if (params.land) {
-    var landSpec = parseTimeSpec(params.land);
-    var landVal = landSpec.ok ? formatTimeInput(landSpec) : params.land;
+  var landSpec = landingSpecFromParams(params);
+  if (landSpec && landSpec.ok) {
+    var landVal = formatTimeInput(landSpec);
     $('in-landing').value = landVal;
     lsSet(LS_KEYS.landing, landVal);
+  } else if (params.land) {
+    $('in-landing').value = params.land;
+    lsSet(LS_KEYS.landing, params.land);
   }
-  if (params.dur) {
-    $('in-duration').value = params.dur;
-    lsSet(LS_KEYS.duration, params.dur);
+  var durVal = durationFromParams(params);
+  if (durVal) {
+    $('in-duration').value = durVal;
+    lsSet(LS_KEYS.duration, durVal);
   }
   if (params.send) {
     var sendSpec = parseTimeSpec(params.send);
@@ -956,7 +1012,7 @@ function applyPrefill(params) {
     lsSet(LS_KEYS.send, sendVal);
   }
   /* Do not touch reaction lead or calibration — those stay in localStorage. */
-  if (params.land || params.dur) setMode('landing');
+  if (params.land || params.dur || params.t || params.d || params.a || params.b) setMode('landing');
   else if (params.send) setMode('send');
   resetBeeps();
   return true;
