@@ -12,7 +12,10 @@
     --dim: #888888;
     --border: #00ff00;
     --input-bg: #222222;
-    --flash-bg: #dd0000;
+    --flash-bg: #ff2020;
+    --phase-yellow: #ffcc00;
+    --phase-red: #7a0000;
+    --ink-on-yellow: #1a1200;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -34,14 +37,86 @@
     font-weight: bold;
     transition: background 40ms linear, border-color 40ms linear;
   }
+  /* Steady yellow from 60s to 20s. Dark text on the yellow card; the
+     millisecond line keeps a black plate and green digits. */
+  #clock-root.phase-yellow {
+    background: var(--phase-yellow);
+    border-color: #6a4a00;
+    color: var(--ink-on-yellow);
+  }
+  #clock-root.phase-yellow .label,
+  #clock-root.phase-yellow .header-title,
+  #clock-root.phase-yellow .header-title strong,
+  #clock-root.phase-yellow .hint,
+  #clock-root.phase-yellow .status,
+  #clock-root.phase-yellow .checks,
+  #clock-root.phase-yellow .inline-fields label,
+  #clock-root.phase-yellow #attack-label,
+  #clock-root.phase-yellow #send-display,
+  #clock-root.phase-yellow #countdown,
+  #clock-root.phase-yellow #log,
+  #clock-root.phase-yellow kbd {
+    color: var(--ink-on-yellow);
+  }
+  #clock-root.phase-yellow .status.err { color: #6b0000; }
+  #clock-root.phase-yellow kbd { border-color: #6a4a00; }
+  /* Steady deep red from 20s until the GO window. */
+  #clock-root.phase-red {
+    background: var(--phase-red);
+    border-color: #9a1c1c;
+    color: #ffe8e8;
+  }
+  #clock-root.phase-red .label,
+  #clock-root.phase-red .header-title,
+  #clock-root.phase-red .hint,
+  #clock-root.phase-red .status,
+  #clock-root.phase-red .checks,
+  #clock-root.phase-red .inline-fields label,
+  #clock-root.phase-red kbd {
+    color: #ffd0d0;
+  }
+  #clock-root.phase-red .header-title strong,
+  #clock-root.phase-red #attack-label,
+  #clock-root.phase-red #send-display { color: #fff; }
+  #clock-root.phase-red .status.warn { color: #ffe14a; }
+  #clock-root.phase-red kbd { border-color: #ffd0d0; color: #fff; }
+  #clock-root.phase-yellow .clock-line,
+  #clock-root.phase-red .clock-line {
+    background: #000;
+    color: #00ff00;
+    border-radius: 4px;
+  }
+  /* Launch flash: vivid red, white edge, and a short pulse so it reads
+     against the deep red that is already on screen. */
   #clock-root.flash {
     background: var(--flash-bg);
     border-color: #ffffff;
     color: #ffffff;
+    animation: twc-go-flash 0.16s linear infinite;
   }
   #clock-root.flash .label,
   #clock-root.flash .status,
   #clock-root.flash .hint { color: #ffe0e0; }
+  @keyframes twc-go-flash {
+    0%, 40% {
+      background: #ff2020;
+      border-color: #ffffff;
+      box-shadow: 0 0 0 4px #ffffff, 0 0 22px 6px rgba(255, 255, 255, 0.9);
+    }
+    50%, 100% {
+      background: #ff0000;
+      border-color: #ffe14a;
+      box-shadow: 0 0 0 4px #ffe14a, 0 0 22px 6px rgba(255, 225, 74, 0.95);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #clock-root.flash {
+      animation: none;
+      background: #ff2020;
+      border-color: #ffffff;
+      box-shadow: 0 0 0 4px #ffffff;
+    }
+  }
   #clock-root.now-state {
     background: #043a16;
     border-color: #00ff00;
@@ -94,7 +169,7 @@
     margin: 2px 0 4px;
     color: #00ff00;
   }
-  #clock-root.flash .clock-line { color: #fff; }
+  #clock-root.flash .clock-line { color: #fff; background: transparent; }
   .hms { font-size: 22px; font-weight: bold; }
   .dot { font-size: 22px; font-weight: bold; }
   .ms { font-size: 44px; font-weight: bold; letter-spacing: -1px; }
@@ -253,6 +328,7 @@
   <div class="hint" id="pip-note"></div>
   <div class="hint">
     All times are UTC (Tribal Wars .net server time). This clock never touches the game.
+    Yellow from 1:00 to 0:20, deep red from 0:20 to send, then a bright red flash at GO.
     After a test send, compare the command's arrival with this clock's send time + travel,
     then nudge <em>Calibration to TW</em> so they match. If Sync fails from a double-clicked
     file, in Terminal run: <code>python3 -m http.server 8765</code> in this folder and open
@@ -703,6 +779,19 @@ function syncTime() {
 }
 
 /* ---------- target / countdown ---------- */
+/* ==== WARN CUES ==== */
+/* Steady card color outside the GO lead window. Tick applies "flash" itself. */
+var WARN_MINUTE_MS = 60000;
+var WARN_TWENTY_MS = 20000;
+
+function warningClass(remaining) {
+  if (!(remaining > 0)) return '';
+  if (remaining <= WARN_TWENTY_MS) return 'phase-red';
+  if (remaining <= WARN_MINUTE_MS) return 'phase-yellow';
+  return '';
+}
+/* ==== END WARN CUES ==== */
+
 function resetBeeps() {
   state.beepsFired = { pre3: false, pre2: false, pre1: false, flash: false };
 }
@@ -777,8 +866,16 @@ function maybeBeep(remaining) {
 function setRootClass(name) {
   var el = rootEl();
   if (!el) return;
-  el.classList.remove('flash', 'now-state');
+  el.classList.remove('flash', 'now-state', 'phase-yellow', 'phase-red');
   if (name) el.classList.add(name);
+}
+
+function paintCountdown(text, color, bg) {
+  var cd = $('countdown');
+  if (!cd) return;
+  cd.textContent = text;
+  cd.style.color = color;
+  cd.style.background = bg || 'transparent';
 }
 
 function tick() {
@@ -789,16 +886,12 @@ function tick() {
   if (msEl) msEl.textContent = formatMs(n);
 
   var sendEl = $('send-display');
-  var cd = $('countdown');
   var target = getTargetSend();
   var sendAt = (typeof target === 'number') ? target : null;
 
   if (sendAt == null) {
     if (sendEl) sendEl.textContent = '—';
-    if (cd) {
-      cd.style.color = '#888';
-      cd.textContent = (target && target.error) ? target.error : '';
-    }
+    paintCountdown((target && target.error) ? target.error : '', '#888', 'transparent');
     setRootClass('');
     resetBeeps();
     state.lastTargetKey = '';
@@ -813,27 +906,28 @@ function tick() {
     maybeBeep(r);
     if (r <= state.lead && r >= 0) {
       setRootClass('flash');
-      if (cd) { cd.style.color = '#fff'; cd.textContent = 'GO!  ' + (r / 1000).toFixed(3) + 's'; }
+      paintCountdown('GO!  ' + (r / 1000).toFixed(3) + 's', '#fff', 'transparent');
     } else if (r < 0 && r >= -300) {
       setRootClass('now-state');
-      if (cd) { cd.style.color = '#0f0'; cd.textContent = 'NOW'; }
+      paintCountdown('NOW', '#0f0', 'transparent');
     } else if (r < -2000) {
       setRootClass('');
-      if (cd) { cd.style.color = '#888'; cd.textContent = 'MISSED'; }
+      paintCountdown('MISSED', '#888', 'transparent');
       if (state.practice && state.practiceArmed) {
         state.practiceArmed = false;
         schedulePractice(1000);
       }
     } else if (r < 0) {
       setRootClass('');
-      if (cd) { cd.style.color = '#f00'; cd.textContent = 'LATE ' + Math.round(-r) + ' ms'; }
+      paintCountdown('LATE ' + Math.round(-r) + ' ms', '#f00', 'transparent');
     } else {
-      setRootClass('');
+      var warn = warningClass(r);
+      setRootClass(warn);
       var untilFlash = r - state.lead;
-      if (cd) {
-        cd.style.color = untilFlash < 1500 ? '#ff0' : '#0f0';
-        cd.textContent = 'FLASH IN ' + (untilFlash / 1000).toFixed(3) + 's';
-      }
+      var label = 'FLASH IN ' + (untilFlash / 1000).toFixed(3) + 's';
+      if (warn === 'phase-yellow') paintCountdown(label, '#1a1200', 'transparent');
+      else if (warn === 'phase-red') paintCountdown(label, untilFlash < 1500 ? '#ff0' : '#fff', 'transparent');
+      else paintCountdown(label, untilFlash < 1500 ? '#ff0' : '#0f0', 'transparent');
     }
   }
 
