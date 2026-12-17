@@ -13,6 +13,8 @@
     --border: #00ff00;
     --input-bg: #222222;
     --flash-bg: #dd0000;
+    --warn-minute: #ff2a2a;
+    --warn-twenty: #ffe14a;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -42,6 +44,48 @@
   #clock-root.flash .label,
   #clock-root.flash .status,
   #clock-root.flash .hint { color: #ffe0e0; }
+  /* One-second pulses at 1:00 and 0:20 before send. The frame blinks; the
+     millisecond line keeps a black plate and green digits so it stays readable. */
+  #clock-root.warn-minute,
+  #clock-root.warn-twenty {
+    --twc-warn: var(--warn-minute);
+    --twc-warn-bg: #8b0000;
+    --twc-warn-glow: rgba(255, 30, 30, 0.95);
+    animation: twc-warn-pulse 0.5s linear infinite;
+  }
+  #clock-root.warn-twenty {
+    --twc-warn: var(--warn-twenty);
+    --twc-warn-bg: #3a3000;
+    --twc-warn-glow: rgba(255, 210, 0, 0.95);
+  }
+  #clock-root.warn-minute .clock-line,
+  #clock-root.warn-twenty .clock-line {
+    background: #000;
+    color: #00ff00;
+  }
+  #clock-root.warn-minute #countdown { border-radius: 4px; }
+  #clock-root.warn-twenty #countdown { border-radius: 4px; }
+  @keyframes twc-warn-pulse {
+    0%, 45% {
+      background: var(--twc-warn-bg);
+      border-color: var(--twc-warn);
+      box-shadow: 0 0 0 4px var(--twc-warn), 0 0 28px 8px var(--twc-warn-glow);
+    }
+    50%, 100% {
+      background: var(--bg);
+      border-color: var(--border);
+      box-shadow: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #clock-root.warn-minute,
+    #clock-root.warn-twenty {
+      animation: none;
+      background: var(--twc-warn-bg);
+      border-color: var(--twc-warn);
+      box-shadow: 0 0 0 4px var(--twc-warn), 0 0 28px 8px var(--twc-warn-glow);
+    }
+  }
   #clock-root.now-state {
     background: #043a16;
     border-color: #00ff00;
@@ -253,6 +297,7 @@
   <div class="hint" id="pip-note"></div>
   <div class="hint">
     All times are UTC (Tribal Wars .net server time). This clock never touches the game.
+    It flashes red at 1 minute left and yellow at 20 seconds left, then the send flash (GO).
     After a test send, compare the command's arrival with this clock's send time + travel,
     then nudge <em>Calibration to TW</em> so they match. If Sync fails from a double-clicked
     file, in Terminal run: <code>python3 -m http.server 8765</code> in this folder and open
@@ -703,6 +748,19 @@ function syncTime() {
 }
 
 /* ---------- target / countdown ---------- */
+/* ==== WARN CUES ==== */
+/* Brief pulses on the way to send. GO (the lead window) is separate. */
+var WARN_MINUTE_MS = 60000;
+var WARN_TWENTY_MS = 20000;
+var WARN_PULSE_MS = 1000;
+
+function warningClass(remaining) {
+  if (remaining <= WARN_MINUTE_MS && remaining > WARN_MINUTE_MS - WARN_PULSE_MS) return 'warn-minute';
+  if (remaining <= WARN_TWENTY_MS && remaining > WARN_TWENTY_MS - WARN_PULSE_MS) return 'warn-twenty';
+  return '';
+}
+/* ==== END WARN CUES ==== */
+
 function resetBeeps() {
   state.beepsFired = { pre3: false, pre2: false, pre1: false, flash: false };
 }
@@ -777,8 +835,16 @@ function maybeBeep(remaining) {
 function setRootClass(name) {
   var el = rootEl();
   if (!el) return;
-  el.classList.remove('flash', 'now-state');
+  el.classList.remove('flash', 'now-state', 'warn-minute', 'warn-twenty');
   if (name) el.classList.add(name);
+}
+
+function paintCountdown(text, color, bg) {
+  var cd = $('countdown');
+  if (!cd) return;
+  cd.textContent = text;
+  cd.style.color = color;
+  cd.style.background = bg || 'transparent';
 }
 
 function tick() {
@@ -789,16 +855,12 @@ function tick() {
   if (msEl) msEl.textContent = formatMs(n);
 
   var sendEl = $('send-display');
-  var cd = $('countdown');
   var target = getTargetSend();
   var sendAt = (typeof target === 'number') ? target : null;
 
   if (sendAt == null) {
     if (sendEl) sendEl.textContent = '—';
-    if (cd) {
-      cd.style.color = '#888';
-      cd.textContent = (target && target.error) ? target.error : '';
-    }
+    paintCountdown((target && target.error) ? target.error : '', '#888', 'transparent');
     setRootClass('');
     resetBeeps();
     state.lastTargetKey = '';
@@ -813,27 +875,28 @@ function tick() {
     maybeBeep(r);
     if (r <= state.lead && r >= 0) {
       setRootClass('flash');
-      if (cd) { cd.style.color = '#fff'; cd.textContent = 'GO!  ' + (r / 1000).toFixed(3) + 's'; }
+      paintCountdown('GO!  ' + (r / 1000).toFixed(3) + 's', '#fff', 'transparent');
     } else if (r < 0 && r >= -300) {
       setRootClass('now-state');
-      if (cd) { cd.style.color = '#0f0'; cd.textContent = 'NOW'; }
+      paintCountdown('NOW', '#0f0', 'transparent');
     } else if (r < -2000) {
       setRootClass('');
-      if (cd) { cd.style.color = '#888'; cd.textContent = 'MISSED'; }
+      paintCountdown('MISSED', '#888', 'transparent');
       if (state.practice && state.practiceArmed) {
         state.practiceArmed = false;
         schedulePractice(1000);
       }
     } else if (r < 0) {
       setRootClass('');
-      if (cd) { cd.style.color = '#f00'; cd.textContent = 'LATE ' + Math.round(-r) + ' ms'; }
+      paintCountdown('LATE ' + Math.round(-r) + ' ms', '#f00', 'transparent');
     } else {
-      setRootClass('');
+      var warn = warningClass(r);
+      setRootClass(warn);
       var untilFlash = r - state.lead;
-      if (cd) {
-        cd.style.color = untilFlash < 1500 ? '#ff0' : '#0f0';
-        cd.textContent = 'FLASH IN ' + (untilFlash / 1000).toFixed(3) + 's';
-      }
+      var label = 'FLASH IN ' + (untilFlash / 1000).toFixed(3) + 's';
+      if (warn === 'warn-minute') paintCountdown(label, '#ffffff', '#dd0000');
+      else if (warn === 'warn-twenty') paintCountdown(label, '#1a1400', '#ffe14a');
+      else paintCountdown(label, untilFlash < 1500 ? '#ff0' : '#0f0', 'transparent');
     }
   }
 
