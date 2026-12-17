@@ -24,38 +24,44 @@ function load(code) {
 const parse = load(sliceBetween('/* ==== PARSE (also unit-tested) ==== */', '/* ==== END PARSE ==== */'));
 const warn = load(sliceBetween('/* ==== WARN CUES ==== */', '/* ==== END WARN CUES ==== */'));
 
-test('red pulse covers the second the countdown hits 60s', function () {
+test('above 60 seconds stays the normal countdown', function () {
   assert.strictEqual(warn.WARN_MINUTE_MS, 60000);
-  assert.strictEqual(warn.WARN_PULSE_MS, 1000);
-  assert.strictEqual(warn.warningClass(60000), 'warn-minute');
-  assert.strictEqual(warn.warningClass(59001), 'warn-minute');
-  assert.strictEqual(warn.warningClass(59000), '');
   assert.strictEqual(warn.warningClass(60001), '');
-});
-
-test('yellow pulse covers the second the countdown hits 20s', function () {
-  assert.strictEqual(warn.WARN_TWENTY_MS, 20000);
-  assert.strictEqual(warn.warningClass(20000), 'warn-twenty');
-  assert.strictEqual(warn.warningClass(19001), 'warn-twenty');
-  assert.strictEqual(warn.warningClass(19000), '');
-  assert.strictEqual(warn.warningClass(20001), '');
-});
-
-test('warning pulses do not replace the send flash or the open countdown', function () {
-  assert.strictEqual(warn.warningClass(250), '');
-  assert.strictEqual(warn.warningClass(0), '');
-  assert.strictEqual(warn.warningClass(-100), '');
-  assert.strictEqual(warn.warningClass(1500), '');
-  assert.strictEqual(warn.warningClass(30000), '');
   assert.strictEqual(warn.warningClass(90000), '');
 });
 
-test('tick wires both warning classes without dropping the GO flash', function () {
-  assert.match(html, /warningClass\(r\)/);
-  assert.match(html, /warn-minute/);
-  assert.match(html, /warn-twenty/);
-  assert.match(html, /setRootClass\('flash'\)/);
-  assert.match(html, /classList\.remove\('flash', 'now-state', 'warn-minute', 'warn-twenty'\)/);
+test('60 seconds through just after 20 seconds stays solid yellow', function () {
+  assert.strictEqual(warn.warningClass(60000), 'phase-yellow');
+  assert.strictEqual(warn.warningClass(40000), 'phase-yellow');
+  assert.strictEqual(warn.warningClass(20001), 'phase-yellow');
+});
+
+test('20 seconds down to launch stays solid deep red', function () {
+  assert.strictEqual(warn.WARN_TWENTY_MS, 20000);
+  assert.strictEqual(warn.warningClass(20000), 'phase-red');
+  assert.strictEqual(warn.warningClass(10000), 'phase-red');
+  assert.strictEqual(warn.warningClass(1500), 'phase-red');
+  assert.strictEqual(warn.warningClass(250), 'phase-red');
+});
+
+test('steady phases stop at launch and do not cover late time', function () {
+  assert.strictEqual(warn.warningClass(0), '');
+  assert.strictEqual(warn.warningClass(-100), '');
+  assert.ok(!warn.WARN_PULSE_MS, 'phases are continuous, not a one-second pulse');
+});
+
+test('tick paints GO before the steady red phase', function () {
+  const tick = html.slice(html.indexOf('function tick'), html.indexOf('function pushLog'));
+  const flashAt = tick.indexOf("setRootClass('flash')");
+  const warnAt = tick.indexOf('warningClass(r)');
+  assert.ok(flashAt !== -1 && warnAt !== -1 && flashAt < warnAt);
+  assert.match(html, /phase-yellow/);
+  assert.match(html, /phase-red/);
+  assert.match(html, /#7a0000/);
+  assert.match(html, /#ff2020/);
+  assert.match(html, /classList\.remove\('flash', 'now-state', 'phase-yellow', 'phase-red'\)/);
+  assert.doesNotMatch(html, /twc-warn-pulse/);
+  assert.doesNotMatch(html, /warn-minute|warn-twenty|WARN_PULSE_MS/);
 });
 
 test('hash prefill wins over the query string', function () {
